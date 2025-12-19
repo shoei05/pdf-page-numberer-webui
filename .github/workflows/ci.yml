@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          uv-version: "0.9.17"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Lint (ruff)
+        run: uv run ruff check
+
+      - name: Compile
+        run: uv run python -m compileall app
+
+      - name: Smoke test (PDF numberer)
+        run: |
+          uv run python - <<'PY'
+          import io
+
+          from pypdf import PdfReader
+          from reportlab.lib.pagesizes import A4
+          from reportlab.pdfgen import canvas
+
+          from app.pdf_numberer import NumberingOptions, add_page_numbers_to_pdf_bytes
+
+          buf = io.BytesIO()
+          c = canvas.Canvas(buf, pagesize=A4)
+          for i in range(1, 4):
+              c.setFont("Helvetica", 24)
+              c.drawString(72, 800, f"Test page {i}")
+              c.showPage()
+          c.save()
+
+          input_bytes = buf.getvalue()
+          opt = NumberingOptions(
+              start_page=2,
+              end_page=3,
+              start_number=1,
+              number_style="arabic",
+              text_template="資料{n}",
+              font_key="heisei_kakugo_w5",
+              font_size=18.0,
+              color_rgb=(0.0, 0.0, 1.0),
+              x_frac=0.5,
+              y_frac=0.05,
+          )
+          out = add_page_numbers_to_pdf_bytes(input_bytes, opt)
+
+          r = PdfReader(io.BytesIO(out))
+          assert len(r.pages) == 3
+
+          t1 = (r.pages[0].extract_text() or "").replace("\n", " ")
+          t2 = (r.pages[1].extract_text() or "").replace("\n", " ")
+          t3 = (r.pages[2].extract_text() or "").replace("\n", " ")
+
+          assert "資料" not in t1
+          assert "資料1" in t2
+          assert "資料2" in t3
+          print("smoke test ok")
+          PY
