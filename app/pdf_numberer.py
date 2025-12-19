@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Tuple, Literal, Optional
 
 from pypdf import PdfReader, PdfWriter, Transformation
+from pypdf.errors import DependencyError
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
@@ -150,9 +151,24 @@ def add_page_numbers_to_pdf_bytes(pdf_bytes: bytes, opt: NumberingOptions) -> by
     x_frac = _clamp(opt.x_frac, 0.0, 1.0)
     y_frac = _clamp(opt.y_frac, 0.0, 1.0)
 
-    reader = PdfReader(io.BytesIO(pdf_bytes))
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+    except DependencyError as e:
+        # 暗号化PDF（AES）の読み込み時に cryptography が無いと発生します
+        raise ValueError(
+            "暗号化されたPDFの処理には cryptography が必要です。依存関係を入れて再起動してください。"
+        ) from e
+
     if reader.is_encrypted:
-        raise ValueError("このPDFはパスワードで保護されています。解除してからお試しください。")
+        # 一部のPDFは「暗号化されているが、パスワード無しで開ける（空文字で復号できる）」ことがあります。
+        # その場合は空パスワードで復号して続行します。
+        try:
+            if int(reader.decrypt("")) == 0:
+                raise ValueError("このPDFはパスワードで保護されています。解除してからお試しください。")
+        except DependencyError as e:
+            raise ValueError(
+                "暗号化されたPDFの処理には cryptography が必要です。依存関係を入れて再起動してください。"
+            ) from e
 
     total_pages = len(reader.pages)
     if total_pages == 0:
