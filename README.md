@@ -25,6 +25,14 @@ uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 - http://127.0.0.1:8000
 
+## Streamlit でも使う
+Streamlit版も用意しています（ドラッグの位置決めはありません。スライダーで指定します）。
+
+```bash
+uv sync --extra streamlit
+uv run streamlit run streamlit_app.py
+```
+
 ## LAN内の別PCからアクセスする
 次のように `--host 0.0.0.0` で起動します（ポートは必要に応じて変更してください）。
 
