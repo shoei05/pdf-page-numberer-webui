@@ -52,6 +52,22 @@
     return tpl.includes("{n}");
   }
 
+  function templateHasNonAscii() {
+    const tpl = ((textTemplate && textTemplate.value) ? textTemplate.value : "").trim();
+    return tpl !== "" && /[^\x00-\x7F]/.test(tpl);
+  }
+
+  function maybeAutoSelectJapaneseFont() {
+    if (!textTemplate) return;
+    if (!templateHasNonAscii()) return;
+
+    // 日本語などが含まれる場合、デフォルトフォントだと豆腐になることが多いので自動で切り替える
+    if (fontKey.value !== "heisei_kakugo_w5") {
+      fontKey.value = "heisei_kakugo_w5";
+      updateFontNote();
+    }
+  }
+
   function updateNumberingControlsEnabled() {
     if (!textTemplate) return;
     const tpl = (textTemplate.value || "").trim();
@@ -72,6 +88,7 @@
   }
 
   function getPreviewText() {
+    maybeAutoSelectJapaneseFont();
     updateNumberingControlsEnabled();
 
     const nRaw = parseInt(startNumber.value || "1", 10);
@@ -318,6 +335,7 @@
   [paperPreset, startPage, endPage, startNumber, numberStyle, fontSize, colorHex, fontKey, textTemplate].forEach((el) => {
     el.addEventListener("change", () => {
       if (el === paperPreset) resizeCanvas();
+      maybeAutoSelectJapaneseFont();
       updateFontNote();
       updateNumberingControlsEnabled();
 
@@ -346,6 +364,9 @@
       statusEl.textContent = "PDFを選んでください。";
       return;
     }
+
+    maybeAutoSelectJapaneseFont();
+    updateNumberingControlsEnabled();
 
     const startPageRaw = parseInt(startPage.value || "1", 10);
     const startPageNum = Number.isFinite(startPageRaw) ? Math.max(1, startPageRaw) : 1;
