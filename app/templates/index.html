@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDFに青いページ番号を入れる</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="panel">
+      <h1>PDFに青いページ番号を入れる</h1>
+
+      <div class="field">
+        <label for="pdfFile">PDF</label>
+        <input id="pdfFile" type="file" accept="application/pdf" />
+        <div class="help">PDFを選ぶと、右側の白い枠で位置を動かせます。</div>
+      </div>
+
+      <div class="field">
+        <label for="paperPreset">プレビューサイズ</label>
+        <select id="paperPreset">
+          <option value="a4p" selected>A4 縦（210×297mm）</option>
+          <option value="a4l">A4 横（297×210mm）</option>
+          <option value="b5p">B5 縦（182×257mm）</option>
+          <option value="b5l">B5 横（257×182mm）</option>
+          <option value="letterp">Letter 縦（216×279mm）</option>
+          <option value="letterl">Letter 横（279×216mm）</option>
+        </select>
+        <div class="help">ここは「位置決めの見た目」だけに使います。出力PDFのページサイズは変えません。</div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="startPage">開始ページ</label>
+          <input id="startPage" type="number" min="1" value="1" />
+        </div>
+
+        <div class="field">
+          <label for="endPage">終了ページ</label>
+          <input id="endPage" type="number" min="1" placeholder="最後まで" />
+        </div>
+      </div>
+      <div class="help">終了ページが空欄なら、最後のページまで番号を入れます。</div>
+
+      <div class="row">
+        <div class="field">
+          <label for="startNumber">開始番号</label>
+          <input id="startNumber" type="number" min="1" value="1" />
+        </div>
+
+        <div class="field">
+          <label for="numberStyle">表記</label>
+          <select id="numberStyle">
+            <option value="arabic" selected>1, 2, 3 ...</option>
+            <option value="circled">①, ②, ③ ...（①〜⑳まで）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="fontKey">フォント（太字）</label>
+        <select id="fontKey">
+          {% for f in font_choices %}
+          <option value="{{ f.key }}">{{ f.label }}</option>
+          {% endfor %}
+        </select>
+        <div class="help" id="fontNote"></div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="fontSize">文字サイズ</label>
+          <input id="fontSize" type="number" min="6" max="96" value="18" />
+        </div>
+
+        <div class="field">
+          <label for="colorHex">色</label>
+          <input id="colorHex" type="color" value="#0000ff" />
+        </div>
+      </div>
+
+      <details class="advanced">
+        <summary>高度なオプション</summary>
+
+        <div class="field">
+          <label for="textTemplate">フリーテキスト（固定文字/テンプレート）</label>
+          <input id="textTemplate" type="text" placeholder="例: 資料1（固定） / 資料{n} / Page {n} / {total}" />
+          <div class="help">
+            空欄なら番号だけ。置換：{n}=連番、{page}=元のページ番号、{total}=総ページ数（{n}が無い場合は開始番号/表記は使いません）／日本語を入れる場合はフォントを「HeiseiKakuGo-W5」にしてください。
+          </div>
+        </div>
+      </details>
+
+      <div class="field">
+        <label>位置（左から / 下から）</label>
+        <div id="posReadout" class="pos-readout">-</div>
+        <div class="btnrow">
+          <button type="button" id="resetBottomCenter">下中央に戻す</button>
+          <button type="button" id="resetTopRight">右上に移す</button>
+        </div>
+        <div class="help">青い文字をドラッグして位置を変えます。薄い線は補助線です。</div>
+      </div>
+
+      <div class="field">
+        <button type="button" id="generateBtn" class="primary">番号入りPDFを作る</button>
+        <div id="status" class="status"></div>
+        <a id="downloadLink" class="download" href="#" download="numbered.pdf" style="display:none;">番号入りPDFをダウンロード</a>
+      </div>
+
+      <div class="foot">
+        <div class="help">
+          注意：パスワード付きPDFは処理できません。電子署名付きPDFは、書き換えると署名が無効になることがあります。
+        </div>
+      </div>
+    </div>
+
+    <div class="preview">
+      <div class="preview-head">
+        <div class="preview-title">位置のプレビュー</div>
+        <div class="preview-sub">白い紙の上で、青い番号を動かします。</div>
+      </div>
+      <canvas id="previewCanvas"></canvas>
+      <div class="preview-hint">
+        ドラッグ：移動 / ダブルクリック：下中央に戻す
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // テンプレートからフォントの説明を渡す
+    window.__FONT_CHOICES__ = {{ font_choices | tojson }};
+  </script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
