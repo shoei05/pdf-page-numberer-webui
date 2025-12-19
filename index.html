@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Page Numberer Web UI</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --panel: #ffffff;
+        --text: #1b1f24;
+        --muted: #616b76;
+        --line: #d7dde5;
+        --primary: #3a6ae6;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans JP", sans-serif;
+        color: var(--text);
+        background: var(--bg);
+      }
+
+      .wrap {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+      }
+
+      h1 {
+        margin: 0 0 8px 0;
+        font-size: 22px;
+      }
+
+      p {
+        margin: 8px 0;
+        line-height: 1.55;
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        font-size: 0.95em;
+      }
+
+      pre {
+        background: #0b1020;
+        color: #e8edf5;
+        padding: 14px;
+        border-radius: 10px;
+        overflow: auto;
+        border: 1px solid #202a44;
+      }
+
+      a {
+        color: var(--primary);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <h1>PDF Page Numberer Web UI</h1>
+        <p class="muted">
+          GitHub Pages は静的サイトのため、このページは案内用です。本体のWebアプリ（FastAPI）は Python
+          が動く環境で起動してください。
+        </p>
+
+        <h2>起動（uv）</h2>
+        <pre><code>uv sync
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001</code></pre>
+
+        <p>
+          ブラウザで <code>http://127.0.0.1:8001/</code>（同じPC）または
+          <code>http://&lt;このPCのIP&gt;:8001/</code>（LAN内）を開きます。
+        </p>
+
+        <h2>リポジトリ</h2>
+        <p>
+          <a href="https://github.com/shoei05/pdf-page-numberer-webui">github.com/shoei05/pdf-page-numberer-webui</a>
+        </p>
+      </div>
+    </div>
+  </body>
+</html>
+
