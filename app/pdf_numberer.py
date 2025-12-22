@@ -1,16 +1,10 @@
 from __future__ import annotations
 
-import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Tuple, Literal, Optional
 
-from pypdf import PdfReader, PdfWriter, Transformation
-from pypdf.errors import DependencyError
-from reportlab.pdfgen import canvas as rl_canvas
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-from reportlab.pdfbase.ttfonts import TTFont
+import fitz  # PyMuPDF
 
 
 NumberStyle = Literal["arabic", "circled"]
@@ -42,50 +36,142 @@ class NumberingOptions:
     y_frac: float = 0.05
 
 
+@dataclass(frozen=True)
+class ResolvedFont:
+    fontname: str
+    fontfile: str | None
+    font: fitz.Font | None
+
+
 _FONTS_REGISTERED = False
+_FONT_CACHE: dict[str, ResolvedFont] = {}
 
 
 def _fonts_dir() -> Path:
     return Path(__file__).resolve().parent / "fonts"
 
 
+def _packaged_font_path(filename: str) -> Path | None:
+    path = _fonts_dir() / filename
+    return path if path.exists() else None
+
+
+def _pick_jp_font_path() -> Path | None:
+    candidates = [
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "/System/Library/Fonts/ヒラギノ角ゴシック W5.ttc",
+        "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
+        "/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc",
+        "/System/Library/Fonts/ヒラギノ明朝 ProN W3.ttc",
+        "/System/Library/Fonts/AppleGothic.ttf",
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "C:/Windows/Fonts/meiryo.ttc",
+        "C:/Windows/Fonts/msgothic.ttc",
+        "C:/Windows/Fonts/msmincho.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    ]
+    for cand in candidates:
+        p = Path(cand)
+        if not p.exists():
+            continue
+        try:
+            fitz.Font(fontfile=str(p))
+        except Exception:
+            continue
+        return p
+    return None
+
+
+def _resolve_font(font_key: FontKey) -> ResolvedFont:
+    cached = _FONT_CACHE.get(font_key)
+    if cached:
+        return cached
+
+    fontname = "helv"
+    fontfile: str | None = None
+    font: fitz.Font | None = None
+
+    if font_key == "helvetica_bold":
+        fontname = "helvb"
+    elif font_key == "dejavu_sans_bold":
+        path = _packaged_font_path("DejaVuSans-Bold.ttf")
+        if path:
+            fontfile = str(path)
+            try:
+                font = fitz.Font(fontfile=fontfile)
+                fontname = "custom_dejavu"
+            except Exception:
+                fontfile = None
+                font = None
+                fontname = "helv"
+    elif font_key == "noto_symbols_bold":
+        path = _packaged_font_path("NotoSansSymbols-Bold.ttf")
+        if path:
+            fontfile = str(path)
+            try:
+                font = fitz.Font(fontfile=fontfile)
+                fontname = "custom_noto_symbols"
+            except Exception:
+                fontfile = None
+                font = None
+                fontname = "helv"
+    elif font_key == "heisei_kakugo_w5":
+        path = _pick_jp_font_path()
+        if path:
+            fontfile = str(path)
+            try:
+                font = fitz.Font(fontfile=fontfile)
+                fontname = "custom_jp"
+            except Exception:
+                fontfile = None
+                font = None
+                fontname = "helv"
+        else:
+            fallback = _packaged_font_path("DejaVuSans-Bold.ttf")
+            if fallback:
+                fontfile = str(fallback)
+                try:
+                    font = fitz.Font(fontfile=fontfile)
+                    fontname = "custom_dejavu"
+                except Exception:
+                    fontfile = None
+                    font = None
+                    fontname = "helv"
+
+    resolved = ResolvedFont(fontname=fontname, fontfile=fontfile, font=font)
+    _FONT_CACHE[font_key] = resolved
+    return resolved
+
+
 def register_fonts() -> None:
     """
-    同梱した TrueType フォントを ReportLab に登録します。
-    失敗しても、処理自体は続行できるようにしています（Helvetica-Boldへフォールバック）。
+    PyMuPDF 用のフォントをプリロードします。
+    失敗しても処理自体は続行できるようにしています（built-in フォールバック）。
     """
     global _FONTS_REGISTERED
     if _FONTS_REGISTERED:
         return
 
-    fonts = _fonts_dir()
-    try:
-        pdfmetrics.registerFont(TTFont("DejaVuSans-Bold", str(fonts / "DejaVuSans-Bold.ttf")))
-    except Exception:
-        pass
-
-    try:
-        pdfmetrics.registerFont(TTFont("NotoSansSymbols-Bold", str(fonts / "NotoSansSymbols-Bold.ttf")))
-    except Exception:
-        pass
-
-    try:
-        pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
-    except Exception:
-        pass
+    # 代表的な同梱フォントだけ先にロードしておく
+    _resolve_font("dejavu_sans_bold")
+    _resolve_font("noto_symbols_bold")
 
     _FONTS_REGISTERED = True
 
 
 def available_fonts() -> dict[str, str]:
     """
-    UI用：フォントキー -> ReportLabで使うフォント名
+    UI用：フォントキー -> 内部フォント表現
     """
     return {
-        "dejavu_sans_bold": "DejaVuSans-Bold",
-        "noto_symbols_bold": "NotoSansSymbols-Bold",
-        "heisei_kakugo_w5": "HeiseiKakuGo-W5",
-        "helvetica_bold": "Helvetica-Bold",
+        "dejavu_sans_bold": "DejaVuSans-Bold.ttf",
+        "noto_symbols_bold": "NotoSansSymbols-Bold.ttf",
+        "heisei_kakugo_w5": "system-japanese",
+        "helvetica_bold": "helvb",
     }
 
 
@@ -115,28 +201,10 @@ def _render_text(template: str, *, n: str, page: int, total: int) -> str:
     return t.replace("{n}", n).replace("{page}", str(page)).replace("{total}", str(total))
 
 
-def _make_overlay_pdf_bytes(
-    page_w: float,
-    page_h: float,
-    text: str,
-    x: float,
-    y: float,
-    font_name: str,
-    font_size: float,
-    rgb: Tuple[float, float, float],
-) -> bytes:
-    buf = io.BytesIO()
-    c = rl_canvas.Canvas(buf, pagesize=(page_w, page_h))
-
-    c.setFillColorRGB(*rgb)
-    c.setFont(font_name, font_size)
-
-    # x,y は「中央寄せ・ベースライン」です
-    c.drawCentredString(x, y, text)
-
-    c.showPage()
-    c.save()
-    return buf.getvalue()
+def _text_width(text: str, font: fitz.Font | None, fontname: str, fontsize: float) -> float:
+    if font is not None:
+        return font.text_length(text, fontsize)
+    return fitz.get_text_length(text, fontsize=fontsize, fontname=fontname)
 
 
 def add_page_numbers_to_pdf_bytes(pdf_bytes: bytes, opt: NumberingOptions) -> bytes:
@@ -152,102 +220,71 @@ def add_page_numbers_to_pdf_bytes(pdf_bytes: bytes, opt: NumberingOptions) -> by
     y_frac = _clamp(opt.y_frac, 0.0, 1.0)
 
     try:
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-    except DependencyError as e:
-        # 暗号化PDF（AES）の読み込み時に cryptography が無いと発生します
-        raise ValueError(
-            "暗号化されたPDFの処理には cryptography が必要です。依存関係を入れて再起動してください。"
-        ) from e
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as e:
+        raise ValueError("PDFが読み込めませんでした。") from e
 
-    if reader.is_encrypted:
-        # 一部のPDFは「暗号化されているが、パスワード無しで開ける（空文字で復号できる）」ことがあります。
-        # その場合は空パスワードで復号して続行します。
-        try:
-            if int(reader.decrypt("")) == 0:
-                raise ValueError("このPDFはパスワードで保護されています。解除してからお試しください。")
-        except DependencyError as e:
-            raise ValueError(
-                "暗号化されたPDFの処理には cryptography が必要です。依存関係を入れて再起動してください。"
-            ) from e
-
-    total_pages = len(reader.pages)
-    if total_pages == 0:
-        raise ValueError("このPDFにはページがありません。")
-
-    end_page = total_pages if opt.end_page is None else int(opt.end_page)
-    if end_page < 1:
-        raise ValueError("終了ページは1以上にしてください。")
-    if opt.start_page > total_pages:
-        raise ValueError(f"開始ページが総ページ数を超えています。（総ページ数: {total_pages}）")
-    if end_page > total_pages:
-        raise ValueError(f"終了ページが総ページ数を超えています。（総ページ数: {total_pages}）")
-    if end_page < opt.start_page:
-        raise ValueError("終了ページは開始ページ以上にしてください。")
-
-    writer = PdfWriter()
-
-    # メタデータの引き継ぎ（失敗しても続行）
     try:
-        if reader.metadata:
-            writer.add_metadata({k: str(v) for k, v in reader.metadata.items() if v is not None})
-    except Exception:
-        pass
+        if doc.is_encrypted:
+            # 空パスワードで開けるPDFもあるため試す
+            if not doc.authenticate(""):
+                raise ValueError("このPDFはパスワードで保護されています。解除してからお試しください。")
 
-    font_map = available_fonts()
-    font_name = font_map.get(opt.font_key, "Helvetica-Bold")
+        total_pages = doc.page_count
+        if total_pages == 0:
+            raise ValueError("このPDFにはページがありません。")
 
-    for i, page in enumerate(reader.pages):
-        page_no = i + 1
-        if page_no < opt.start_page or page_no > end_page:
-            writer.add_page(page)
-            continue
+        end_page = total_pages if opt.end_page is None else int(opt.end_page)
+        if end_page < 1:
+            raise ValueError("終了ページは1以上にしてください。")
+        if opt.start_page > total_pages:
+            raise ValueError(f"開始ページが総ページ数を超えています。（総ページ数: {total_pages}）")
+        if end_page > total_pages:
+            raise ValueError(f"終了ページが総ページ数を超えています。（総ページ数: {total_pages}）")
+        if end_page < opt.start_page:
+            raise ValueError("終了ページは開始ページ以上にしてください。")
 
-        # 回転が入っているPDFで、位置ズレを減らす（可能なときだけ）
-        try:
-            page.transfer_rotation_to_content()
-        except Exception:
-            pass
+        resolved = _resolve_font(opt.font_key)
+        fontname = resolved.fontname
+        fontfile = resolved.fontfile
+        font = resolved.font
 
-        # 表示領域を基準にする（cropbox）
-        box = page.cropbox if hasattr(page, "cropbox") else page.mediabox
-        llx = float(box.lower_left[0])
-        lly = float(box.lower_left[1])
-        urx = float(box.upper_right[0])
-        ury = float(box.upper_right[1])
-        w = urx - llx
-        h = ury - lly
+        for i in range(total_pages):
+            page_no = i + 1
+            if page_no < opt.start_page or page_no > end_page:
+                continue
 
-        x = x_frac * w
-        y = y_frac * h
+            page = doc[i]
+            rect = page.rect
+            w = rect.width
+            h = rect.height
 
-        idx_in_range = page_no - opt.start_page
-        n_text = format_number(opt.start_number + idx_in_range, opt.number_style)
-        text = _render_text(opt.text_template, n=n_text, page=page_no, total=total_pages)
+            x = rect.x0 + (x_frac * w)
+            # PyMuPDF は上基準なので、下基準の y を変換する
+            y = rect.y0 + (1.0 - y_frac) * h
 
-        overlay_bytes = _make_overlay_pdf_bytes(
-            page_w=w,
-            page_h=h,
-            text=text,
-            x=x,
-            y=y,
-            font_name=font_name,
-            font_size=float(opt.font_size),
-            rgb=opt.color_rgb,
-        )
+            idx_in_range = page_no - opt.start_page
+            n_text = format_number(opt.start_number + idx_in_range, opt.number_style)
+            text = _render_text(opt.text_template, n=n_text, page=page_no, total=total_pages)
+            if not text:
+                continue
 
-        overlay_page = PdfReader(io.BytesIO(overlay_bytes)).pages[0]
+            text_w = _text_width(text, font, fontname, float(opt.font_size))
+            x0 = x - (text_w / 2.0)
 
-        # cropbox が (0,0) から始まらないPDFに合わせて位置をずらす
-        if llx != 0 or lly != 0:
-            overlay_page.add_transformation(Transformation().translate(tx=llx, ty=lly))
+            page.insert_text(
+                (x0, y),
+                text,
+                fontsize=float(opt.font_size),
+                fontname=fontname,
+                fontfile=fontfile,
+                color=opt.color_rgb,
+                overlay=True,
+            )
 
-        # 元ページに重ねる（上に描画）
-        page.merge_page(overlay_page, over=True)
-        writer.add_page(page)
-
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue()
+        return doc.tobytes()
+    finally:
+        doc.close()
 
 
 def hex_to_rgb01(hex_color: str) -> Tuple[float, float, float]:
